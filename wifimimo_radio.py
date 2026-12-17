@@ -225,7 +225,7 @@ class NameOverrides:
 
 def _run_json(cmd: list[str]):
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=2, check=False)
+        result = shared.run_bounded(cmd, timeout=2)
         return json.loads(result.stdout or "[]")
     except (OSError, subprocess.SubprocessError, ValueError):
         return []

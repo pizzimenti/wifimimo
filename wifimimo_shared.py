@@ -10,7 +10,31 @@ and the daemon that *reads* it can never disagree about what wifimimo owns.
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
+
+
+def run_bounded(argv: list[str], timeout: float, reap_s: float = 1.0) -> subprocess.CompletedProcess:
+    """subprocess.run(capture_output=True, text=True) whose timeout actually bounds the caller.
+
+    subprocess.run kills a timed-out child and then waits for it with no limit.
+    An `ip`/`iw`/`nmcli` blocked on the kernel's RTNL lock sits in D state and
+    ignores SIGKILL, e.g. for the minutes a firmware-wedged mt7925e takes to
+    unbind, so the caller hangs just as long (the daemon was watchdog-killed
+    that way). Here the child gets `reap_s` to die and is then abandoned;
+    Popen reaps it later. Raises subprocess.TimeoutExpired, like run().
+    """
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            proc.communicate(timeout=reap_s)
+        except subprocess.TimeoutExpired:
+            pass
+        raise subprocess.TimeoutExpired(argv, timeout) from None
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 # ---------------------------------------------------------------------------
 # Paths

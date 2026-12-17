@@ -464,3 +464,61 @@ def test_the_20s_check_logs_and_writes_status_only_when_something_changed(tmp_pa
     members.remove("wlan1")                                       # a radio dropped out
     _, result = helper.cmd_multipath(ctx, "check")
     assert result["quiet"] is False and '"wlan1"' not in status.read_text()
+
+
+# ---------------------------------------------------------------------------
+# Lock contention (a slow `internal disable` holds the lock for minutes)
+# ---------------------------------------------------------------------------
+
+
+def _busy_lock(monkeypatch):
+    class Busy:
+        def __init__(self, path):
+            pass
+
+        def __enter__(self):
+            raise helper.LockBusy("another wifimimo-helper run is still in progress")
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(helper, "Lock", Busy)
+    monkeypatch.setattr(helper.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(helper.os.environ, "clear", lambda: None)
+    monkeypatch.setattr(helper.os.environ, "update", lambda *a, **k: None)
+
+
+def test_dead_man_check_skips_quietly_while_another_run_holds_the_lock(monkeypatch, capsys):
+    _busy_lock(monkeypatch)
+    assert helper.main(["multipath", "check"]) == helper.EXIT_OK
+    assert '"skipped"' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("argv", [["internal", "disable"], ["multipath", "enable"]])
+def test_interactive_runs_still_refuse_on_a_held_lock(monkeypatch, capsys, argv):
+    _busy_lock(monkeypatch)
+    assert helper.main(argv) == helper.EXIT_REFUSED
+    assert "in progress" in capsys.readouterr().out
+
+
+def test_a_routing_refusal_during_check_is_not_mistaken_for_lock_contention(monkeypatch, tmp_path):
+    monkeypatch.setattr(helper.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(helper.os.environ, "clear", lambda: None)
+    monkeypatch.setattr(helper.os.environ, "update", lambda *a, **k: None)
+    monkeypatch.setattr(helper.Ctx, "__init__", lambda self, **k: None)
+
+    class Free:
+        def __init__(self, path):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(helper, "Lock", Free)
+    monkeypatch.setattr(helper, "cmd_multipath",
+                        lambda ctx, action: (_ for _ in ()).throw(helper.Refused("foreign rule")))
+    monkeypatch.setattr(helper.Ctx, "run_dir", tmp_path, raising=False)
+    assert helper.main(["multipath", "check"]) == helper.EXIT_REFUSED

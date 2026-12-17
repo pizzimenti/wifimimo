@@ -1052,8 +1052,7 @@ def plan_release(memory: dict) -> list[tuple]:
 
 def run_nmcli(args: list[str], timeout: float = 5) -> tuple[int, str]:
     try:
-        res = subprocess.run(["nmcli", *args], capture_output=True, text=True,
-                             timeout=timeout, check=False)
+        res = shared.run_bounded(["nmcli", *args], timeout=timeout)
         return res.returncode, res.stdout
     except (OSError, subprocess.SubprocessError):
         return 127, ""
@@ -1182,8 +1181,7 @@ class Liveness:
 def read_scan_dump(dev: str) -> list[dict]:
     """This radio's cfg80211 scan table: unprivileged, triggers no scan."""
     try:
-        res = subprocess.run(["iw", "dev", dev, "scan", "dump"], capture_output=True,
-                             text=True, timeout=3, check=False)
+        res = shared.run_bounded(["iw", "dev", dev, "scan", "dump"], timeout=3)
     except (OSError, subprocess.SubprocessError):
         return []
     return roam.parse_scan_dump(res.stdout) if res.returncode == 0 else []
@@ -1192,8 +1190,7 @@ def read_scan_dump(dev: str) -> list[dict]:
 def read_region() -> str:
     """Global regulatory country from `iw reg get` ("US", "00"; "" unknown)."""
     try:
-        res = subprocess.run(["iw", "reg", "get"], capture_output=True, text=True,
-                             timeout=2, check=False)
+        res = shared.run_bounded(["iw", "reg", "get"], timeout=2)
     except (OSError, subprocess.SubprocessError):
         return ""
     return roam.parse_reg_country(res.stdout)
@@ -1251,8 +1248,8 @@ def primary_wifi_device(states: dict, routes=None) -> str:
     """The wifi device carrying NM's lowest-metric default route in `main`."""
     if routes is None:
         try:
-            res = subprocess.run(["ip", "-j", "-4", "route", "show", "default", "table", "main"],
-                                 capture_output=True, text=True, timeout=2, check=False)
+            res = shared.run_bounded(["ip", "-j", "-4", "route", "show", "default", "table", "main"],
+                                     timeout=2)
             routes = json.loads(res.stdout or "[]")
         except (OSError, subprocess.SubprocessError, ValueError):
             routes = []

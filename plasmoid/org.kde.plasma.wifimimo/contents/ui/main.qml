@@ -470,6 +470,11 @@ PlasmoidItem {
         helperBusy = verb + " " + action;
         helperError = "";
         helperErrorVerb = verb;
+        // Switching the internal card off unbinds its driver; a
+        // firmware-wedged mt7925e burns a 3 s MCU timeout per message on the
+        // way out and has taken ~3 min. Giving up early only orphans the run
+        // (it still finishes) and makes a retry hit the helper's lock.
+        helperWatchdog.interval = verb === "internal" ? 300000 : 30000;
         helperWatchdog.restart();
         helperCommand = "pkexec " + helperPath + " " + verb + " " + action;
         helperSource.connectSource(helperCommand);
@@ -948,7 +953,8 @@ PlasmoidItem {
             // would never start a new run.
             helperSource.disconnectSource(root.helperCommand);
             root.helperCommand = "";
-            root.helperError = "The helper didn't answer within 30 s.";
+            root.helperError = "The helper didn't answer within " + Math.round(interval / 1000)
+                + " s. It may still finish; the switch follows the card's real state.";
             root.helperBusy = "";
         }
     }

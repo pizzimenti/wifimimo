@@ -20,6 +20,7 @@ try:
 except ImportError:
     IW = None
 
+import wifimimo_shared as shared
 from phy_modes import (
     PHY_MODES,
     SIX_GHZ_FLOOR_MHZ,
@@ -353,10 +354,7 @@ def collect_power(iface: str) -> dict:
             pass
 
     try:
-        result = subprocess.run(
-            ["iw", "dev", iface, "get", "power_save"],
-            capture_output=True, text=True, timeout=2, check=False,
-        )
+        result = shared.run_bounded(["iw", "dev", iface, "get", "power_save"], timeout=2)
         match = re.search(r"Power save:\s*(\S+)", result.stdout)
         if match:
             info["power_save"] = match.group(1).lower()
@@ -481,7 +479,7 @@ def build_multi_state(states: dict) -> dict:
 
 def _run(cmd: list[str]) -> str:
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=2, check=False)
+        result = shared.run_bounded(cmd, timeout=2)
         return result.stdout
     except Exception:
         return ""

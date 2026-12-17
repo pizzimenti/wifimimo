@@ -7,6 +7,22 @@ Each version's heading says whether it was a major, minor or patch change.
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-17 (patch)
+
+### Fixed
+
+- Turning the internal card off from the widget reported failure when the
+  card's firmware was wedged: its driver unbind took ~3 minutes, the widget
+  gave up after 30 s, and a retry hit the helper's lock. Internal-card toggles
+  now wait up to 5 minutes, and an overrun says the run may still finish.
+- The daemon was watchdog-killed during that unbind: `subprocess.run` kills a
+  timed-out child and then waits for it without limit, and an `ip`/`iw` blocked
+  on the kernel's RTNL lock ignores SIGKILL. Daemon and helper commands now go
+  through `run_bounded`, which abandons such a child after 1 s.
+- The 20 s dead-man failed its unit every tick while another helper run held
+  the lock; it now skips that tick quietly. Interactive runs still refuse, with
+  a message saying a run is in progress.
+
 ## [1.9.0] - 2026-10-27 (minor)
 
 ### Added

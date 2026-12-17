@@ -51,6 +51,10 @@ class Refused(Exception):
     pass
 
 
+class LockBusy(Refused):
+    """Another helper run holds the lock (not a routing-state refusal)."""
+
+
 def parse_argv(argv: list[str]) -> tuple[bool, str, str]:
     """Strictly [--dry-run] VERB ACTION; anything else is a usage error."""
     args = list(argv)
@@ -87,8 +91,7 @@ class Ctx:
     def query(self, argv: list[str]) -> tuple[int, str, str]:
         """Read-only command: always runs, even in --dry-run."""
         try:
-            res = subprocess.run(argv, capture_output=True, text=True,
-                                 timeout=CMD_TIMEOUT_S, check=False)
+            res = shared.run_bounded(argv, timeout=CMD_TIMEOUT_S)
             return res.returncode, res.stdout, res.stderr
         except (OSError, subprocess.SubprocessError) as exc:
             return 127, "", str(exc)
@@ -870,7 +873,8 @@ class Lock:
                 return self
             except BlockingIOError:
                 if time.monotonic() >= deadline:
-                    raise Refused("another wifimimo-helper run holds the lock")
+                    raise LockBusy("another wifimimo-helper run is still in progress "
+                                  "(a wedged card can take minutes to switch off); try again when it ends")
                 time.sleep(0.1)
 
     def __exit__(self, *exc) -> bool:
@@ -910,6 +914,11 @@ def main(argv: list[str]) -> int:
                            + (f" ({result['reason']})" if result.get("reason", "").startswith("dead-man")
                               else ""))
     except Refused as exc:
+        if isinstance(exc, LockBusy) and (verb, action) == ("multipath", "check"):
+            # The 20 s dead-man found another run in progress: that run owns
+            # the routing state right now, and the next tick re-checks it.
+            # Not a failure (systemd logged one every tick during a slow unbind).
+            return emit(EXIT_OK, {"skipped": str(exc), "verb": verb, "action": action})
         return emit(EXIT_REFUSED, {"error": str(exc)})
     result.update(verb=verb, action=action, dry_run=dry_run)
     return emit(code, result)
